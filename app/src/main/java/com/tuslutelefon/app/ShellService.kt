@@ -10,6 +10,7 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Process
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -25,10 +26,26 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     private var virtualDisplay: VirtualDisplay? = null
     private var displayId: Int = -1
     private var lastErr: String = ""
-    private var landscapeAppliedForId: Int = -1
-    private var activeDownTime: Long = 0L
+    private var configuredDisplayId: Int = -1
 
-    // Onbelleklenmis hizli enjeksiyon (her dokunus/tus ~1-3 ms)
+    private var activeDownTime: Long = 0L
+    private var scrollStartX: Float = 0f
+    private var scrollStartY: Float = 0f
+    private var moveInjectedOk: Boolean = false
+
+    private val pointerProps = arrayOf(
+        MotionEvent.PointerProperties().apply {
+            id = 0
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        }
+    )
+    private val pointerCoords = arrayOf(
+        MotionEvent.PointerCoords().apply {
+            pressure = 1f
+            size = 1f
+        }
+    )
+
     private var imInstance: Any? = null
     private var injectMethod: Method? = null
     private var setDisplayIdMethod: Method? = null
@@ -110,15 +127,28 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
         }
     }
 
-    private fun forceLandscapeAsync(id: Int) {
-        if (id <= 0 || landscapeAppliedForId == id) return
-        landscapeAppliedForId = id
+    private fun configureVirtualDisplayAsync(id: Int) {
+        if (id <= 0 || configuredDisplayId == id) return
+        configuredDisplayId = id
         Thread {
             try { Thread.sleep(60) } catch (_: Throwable) {}
             val idStr = id.toString()
+            // Zorla yatay (Instagram vb. dikey kilidi engelle)
             execQuiet("cmd", "window", "set-ignore-orientation-request", "-d", idStr, "true")
             execQuiet("cmd", "window", "set-fix-to-user-rotation", "-d", idStr, "enabled")
             execQuiet("cmd", "window", "user-rotation", "-d", idStr, "lock", "0")
+            // Sanal ekranda Microsoft SwiftKey/Gboard acilmasini engelle (HIDE = 2)
+            try {
+                val wm = Class.forName("android.view.WindowManagerGlobal")
+                    .getMethod("getWindowManagerService")
+                    .invoke(null)
+                wm?.javaClass?.getMethod(
+                    "setDisplayImePolicy",
+                    Int::class.javaPrimitiveType,
+                    Int::class.javaPrimitiveType
+                )?.invoke(wm, id, 2)
+            } catch (_: Throwable) {
+            }
         }.start()
     }
 
@@ -158,8 +188,8 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
                     virtualDisplay = vd
                     displayId = vd.display.displayId
                     lastErr = ""
-                    landscapeAppliedForId = -1
-                    forceLandscapeAsync(displayId)
+                    configuredDisplayId = -1
+                    configureVirtualDisplayAsync(displayId)
                     return displayId
                 }
             } catch (t: Throwable) {
@@ -184,7 +214,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
         }
         virtualDisplay = null
         displayId = -1
-        landscapeAppliedForId = -1
+        configuredDisplayId = -1
     }
 
     override fun launchAppOnDisplay(packageName: String, className: String) {
@@ -220,9 +250,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     }
 
     private fun injectEvent(event: InputEvent): Boolean {
-        val im = imInstance
-        val inj = injectMethod
-        if (im == null || inj == null) {
+        if (imInstance == null || injectMethod == null) {
             cacheInputMethods()
         }
         return try {
@@ -235,17 +263,66 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
         }
     }
 
+    private fun obtainTouchEvent(downTime: Long, eventTime: Long, action: Int, x: Float, y: Float): MotionEvent {
+        pointerCoords[0].x = x
+        pointerCoords[0].y = y
+        pointerCoords[0].pressure = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) 0f else 1f
+        pointerCoords[0].size = 1f
+        return MotionEvent.obtain(
+            downTime,
+            eventTime,
+            action,
+            1,
+            pointerProps,
+            pointerCoords,
+            0,
+            0,
+            1f,
+            1f,
+            0,
+            0,
+            InputDevice.SOURCE_TOUCHSCREEN,
+            0
+        )
+    }
+
     override fun sendTouch(action: Int, x: Float, y: Float, downTime: Long) {
         val now = SystemClock.uptimeMillis()
         if (action == MotionEvent.ACTION_DOWN) {
             activeDownTime = now
+            scrollStartX = x
+            scrollStartY = y
+            moveInjectedOk = false
         }
         val dt = if (activeDownTime in 1..now) activeDownTime else now
-        val ev = MotionEvent.obtain(dt, now, action, x, y, 0)
-        injectEvent(ev)
+        val et = if (now >= dt) now else dt
+        val ev = obtainTouchEvent(dt, et, action, x, y)
+        val ok = injectEvent(ev)
         ev.recycle()
+        if (action == MotionEvent.ACTION_MOVE && ok) {
+            moveInjectedOk = true
+        }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            // Eger ROM dogrudan MOVE enjeksiyonunu reddettiyse garantili shell swipe yedegi
+            if (!ok && !moveInjectedOk && action == MotionEvent.ACTION_UP) {
+                val dx = x - scrollStartX
+                val dy = y - scrollStartY
+                if (dx * dx + dy * dy > 144f) {
+                    try {
+                        Runtime.getRuntime().exec(
+                            arrayOf(
+                                "input", "-d", displayId.toString(), "swipe",
+                                scrollStartX.toInt().toString(), scrollStartY.toInt().toString(),
+                                x.toInt().toString(), y.toInt().toString(),
+                                "140"
+                            )
+                        )
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
             activeDownTime = 0L
+            moveInjectedOk = false
         }
     }
 
@@ -265,8 +342,8 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
 
     override fun sendTap(x: Float, y: Float) {
         val now = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
-        val up = MotionEvent.obtain(now, now + 18, MotionEvent.ACTION_UP, x, y, 0)
+        val down = obtainTouchEvent(now, now, MotionEvent.ACTION_DOWN, x, y)
+        val up = obtainTouchEvent(now, now + 18, MotionEvent.ACTION_UP, x, y)
         val ok = injectEvent(down) && injectEvent(up)
         down.recycle()
         up.recycle()
@@ -283,25 +360,33 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     override fun sendSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Int) {
         val start = SystemClock.uptimeMillis()
         val steps = 8
-        val down = MotionEvent.obtain(start, start, MotionEvent.ACTION_DOWN, x1, y1, 0)
+        val down = obtainTouchEvent(start, start, MotionEvent.ACTION_DOWN, x1, y1)
         var ok = injectEvent(down)
         down.recycle()
         if (ok) {
             for (i in 1..steps) {
                 val frac = i.toFloat() / steps
                 val t = start + (durationMs * frac).toLong()
-                val ev = MotionEvent.obtain(
-                    start, t, MotionEvent.ACTION_MOVE,
-                    x1 + (x2 - x1) * frac,
-                    y1 + (y2 - y1) * frac,
-                    0
-                )
+                val ev = obtainTouchEvent(start, t, MotionEvent.ACTION_MOVE, x1 + (x2 - x1) * frac, y1 + (y2 - y1) * frac)
                 ok = injectEvent(ev)
                 ev.recycle()
             }
-            val up = MotionEvent.obtain(start, start + durationMs, MotionEvent.ACTION_UP, x2, y2, 0)
+            val up = obtainTouchEvent(start, start + durationMs, MotionEvent.ACTION_UP, x2, y2)
             ok = injectEvent(up) && ok
             up.recycle()
+        }
+        if (!ok) {
+            try {
+                Runtime.getRuntime().exec(
+                    arrayOf(
+                        "input", "-d", displayId.toString(), "swipe",
+                        x1.toInt().toString(), y1.toInt().toString(),
+                        x2.toInt().toString(), y2.toInt().toString(),
+                        durationMs.toString()
+                    )
+                )
+            } catch (_: Throwable) {
+            }
         }
     }
 
