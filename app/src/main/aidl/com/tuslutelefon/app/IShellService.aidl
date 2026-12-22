@@ -12,4 +12,5 @@ interface IShellService {
     void sendTap(float x, float y) = 6;
     void sendSwipe(float x1, float y1, float x2, float y2, int durationMs) = 7;
     String getLastError() = 8;
+    void sendTouch(int action, float x, float y, long downTime) = 9;
 }
