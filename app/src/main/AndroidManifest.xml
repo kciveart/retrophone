@@ -12,7 +12,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="N73 RetroPhone"
+        android:label="Fuckerberg"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
 
         <activity
@@ -28,6 +28,19 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".RetroImeService"
+            android:exported="true"
+            android:label="Fuckerberg Klavye"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
 
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
