@@ -1,3 +1,4 @@
+
 package com.tuslutelefon.app
 
 import android.app.ActivityOptions
@@ -14,6 +15,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import org.lsposed.hiddenapibypass.HiddenApiBypass
+import java.lang.reflect.Method
 import kotlin.system.exitProcess
 
 class ShellService(private val passedContext: Context?) : IShellService.Stub() {
@@ -23,10 +25,15 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     private var virtualDisplay: VirtualDisplay? = null
     private var displayId: Int = -1
     private var lastErr: String = ""
+    private var landscapeAppliedForId: Int = -1
+    private var activeDownTime: Long = 0L
 
-    private val ctx: Context by lazy {
-        obtainSystemContext()
-    }
+    // Onbelleklenmis hizli enjeksiyon (her dokunus/tus ~1-3 ms)
+    private var imInstance: Any? = null
+    private var injectMethod: Method? = null
+    private var setDisplayIdMethod: Method? = null
+
+    private val ctx: Context by lazy { obtainSystemContext() }
 
     private val shellCtx: Context by lazy {
         val ownerPkg = if (Process.myUid() == 0) "android" else "com.android.shell"
@@ -39,6 +46,28 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     init {
         try {
             HiddenApiBypass.addHiddenApiExemptions("")
+        } catch (_: Throwable) {
+        }
+        cacheInputMethods()
+    }
+
+    private fun cacheInputMethods() {
+        try {
+            setDisplayIdMethod = InputEvent::class.java.getMethod(
+                "setDisplayId", Int::class.javaPrimitiveType
+            )
+            imInstance = try {
+                Class.forName("android.hardware.input.InputManagerGlobal")
+                    .getMethod("getInstance").invoke(null)
+            } catch (_: Throwable) {
+                Class.forName("android.hardware.input.InputManager")
+                    .getMethod("getInstance").invoke(null)
+            }
+            injectMethod = imInstance?.javaClass?.getMethod(
+                "injectInputEvent",
+                InputEvent::class.java,
+                Int::class.javaPrimitiveType
+            )
         } catch (_: Throwable) {
         }
     }
@@ -76,19 +105,21 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
 
     private fun execQuiet(vararg cmd: String) {
         try {
-            val p = Runtime.getRuntime().exec(cmd)
-            p.waitFor()
+            Runtime.getRuntime().exec(cmd).waitFor()
         } catch (_: Throwable) {
         }
     }
 
-    private fun forceLandscapeOnDisplay(id: Int) {
-        if (id <= 0) return
-        val idStr = id.toString()
-        // Instagram ve dikey kilitli tum uygulamalari sanal ekranda zorla yatay acar
-        execQuiet("cmd", "window", "set-ignore-orientation-request", "-d", idStr, "true")
-        execQuiet("cmd", "window", "set-fix-to-user-rotation", "-d", idStr, "enabled")
-        execQuiet("cmd", "window", "user-rotation", "-d", idStr, "lock", "0")
+    private fun forceLandscapeAsync(id: Int) {
+        if (id <= 0 || landscapeAppliedForId == id) return
+        landscapeAppliedForId = id
+        Thread {
+            try { Thread.sleep(60) } catch (_: Throwable) {}
+            val idStr = id.toString()
+            execQuiet("cmd", "window", "set-ignore-orientation-request", "-d", idStr, "true")
+            execQuiet("cmd", "window", "set-fix-to-user-rotation", "-d", idStr, "enabled")
+            execQuiet("cmd", "window", "user-rotation", "-d", idStr, "lock", "0")
+        }.start()
     }
 
     override fun createDisplay(surface: Surface?, width: Int, height: Int, densityDpi: Int): Int {
@@ -116,7 +147,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
         for (flags in flagCandidates) {
             try {
                 val vd = dm.createVirtualDisplay(
-                    "FuckerbergVD",
+                    "FuckerbergQ10",
                     width,
                     height,
                     densityDpi,
@@ -127,10 +158,8 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
                     virtualDisplay = vd
                     displayId = vd.display.displayId
                     lastErr = ""
-                    Thread {
-                        try { Thread.sleep(80) } catch (_: Throwable) {}
-                        forceLandscapeOnDisplay(displayId)
-                    }.start()
+                    landscapeAppliedForId = -1
+                    forceLandscapeAsync(displayId)
                     return displayId
                 }
             } catch (t: Throwable) {
@@ -143,7 +172,6 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     override fun resizeDisplay(width: Int, height: Int, densityDpi: Int) {
         try {
             virtualDisplay?.resize(width, height, densityDpi)
-            forceLandscapeOnDisplay(displayId)
         } catch (t: Throwable) {
             lastErr = "resize: ${t.message}"
         }
@@ -156,6 +184,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
         }
         virtualDisplay = null
         displayId = -1
+        landscapeAppliedForId = -1
     }
 
     override fun launchAppOnDisplay(packageName: String, className: String) {
@@ -164,7 +193,6 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
             lastErr = "Sanal ekran hazir degil"
             return
         }
-        forceLandscapeOnDisplay(targetId)
         try {
             val intent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
@@ -192,33 +220,39 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     }
 
     private fun injectEvent(event: InputEvent): Boolean {
+        val im = imInstance
+        val inj = injectMethod
+        if (im == null || inj == null) {
+            cacheInputMethods()
+        }
         return try {
             if (displayId > 0) {
-                val setDisplay = InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
-                setDisplay.invoke(event, displayId)
+                setDisplayIdMethod?.invoke(event, displayId)
             }
-            val imInstance = try {
-                val img = Class.forName("android.hardware.input.InputManagerGlobal")
-                img.getMethod("getInstance").invoke(null)
-            } catch (_: Throwable) {
-                val im = Class.forName("android.hardware.input.InputManager")
-                im.getMethod("getInstance").invoke(null)
-            }
-            val inject = imInstance.javaClass.getMethod(
-                "injectInputEvent",
-                InputEvent::class.java,
-                Int::class.javaPrimitiveType
-            )
-            (inject.invoke(imInstance, event, 0) as? Boolean) ?: false
+            (injectMethod?.invoke(imInstance, event, 0) as? Boolean) ?: false
         } catch (_: Throwable) {
             false
+        }
+    }
+
+    override fun sendTouch(action: Int, x: Float, y: Float, downTime: Long) {
+        val now = SystemClock.uptimeMillis()
+        if (action == MotionEvent.ACTION_DOWN) {
+            activeDownTime = now
+        }
+        val dt = if (activeDownTime in 1..now) activeDownTime else now
+        val ev = MotionEvent.obtain(dt, now, action, x, y, 0)
+        injectEvent(ev)
+        ev.recycle()
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            activeDownTime = 0L
         }
     }
 
     override fun sendKey(keyCode: Int) {
         val now = SystemClock.uptimeMillis()
         val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
-        val up = KeyEvent(now, now + 20, KeyEvent.ACTION_UP, keyCode, 0)
+        val up = KeyEvent(now, now + 12, KeyEvent.ACTION_UP, keyCode, 0)
         if (!injectEvent(down) || !injectEvent(up)) {
             try {
                 Runtime.getRuntime().exec(
@@ -232,7 +266,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     override fun sendTap(x: Float, y: Float) {
         val now = SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
-        val up = MotionEvent.obtain(now, now + 30, MotionEvent.ACTION_UP, x, y, 0)
+        val up = MotionEvent.obtain(now, now + 18, MotionEvent.ACTION_UP, x, y, 0)
         val ok = injectEvent(down) && injectEvent(up)
         down.recycle()
         up.recycle()
@@ -268,19 +302,6 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
             val up = MotionEvent.obtain(start, start + durationMs, MotionEvent.ACTION_UP, x2, y2, 0)
             ok = injectEvent(up) && ok
             up.recycle()
-        }
-        if (!ok) {
-            try {
-                Runtime.getRuntime().exec(
-                    arrayOf(
-                        "input", "-d", displayId.toString(), "swipe",
-                        x1.toInt().toString(), y1.toInt().toString(),
-                        x2.toInt().toString(), y2.toInt().toString(),
-                        durationMs.toString()
-                    )
-                )
-            } catch (_: Throwable) {
-            }
         }
     }
 
