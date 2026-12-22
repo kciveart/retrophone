@@ -74,6 +74,23 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
         }
     }
 
+    private fun execQuiet(vararg cmd: String) {
+        try {
+            val p = Runtime.getRuntime().exec(cmd)
+            p.waitFor()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun forceLandscapeOnDisplay(id: Int) {
+        if (id <= 0) return
+        val idStr = id.toString()
+        // Instagram ve dikey kilitli tum uygulamalari sanal ekranda zorla yatay acar
+        execQuiet("cmd", "window", "set-ignore-orientation-request", "-d", idStr, "true")
+        execQuiet("cmd", "window", "set-fix-to-user-rotation", "-d", idStr, "enabled")
+        execQuiet("cmd", "window", "user-rotation", "-d", idStr, "lock", "0")
+    }
+
     override fun createDisplay(surface: Surface?, width: Int, height: Int, densityDpi: Int): Int {
         releaseDisplay()
         if (surface == null) {
@@ -99,7 +116,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
         for (flags in flagCandidates) {
             try {
                 val vd = dm.createVirtualDisplay(
-                    "RetroPhoneVD",
+                    "FuckerbergVD",
                     width,
                     height,
                     densityDpi,
@@ -110,6 +127,10 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
                     virtualDisplay = vd
                     displayId = vd.display.displayId
                     lastErr = ""
+                    Thread {
+                        try { Thread.sleep(80) } catch (_: Throwable) {}
+                        forceLandscapeOnDisplay(displayId)
+                    }.start()
                     return displayId
                 }
             } catch (t: Throwable) {
@@ -122,6 +143,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     override fun resizeDisplay(width: Int, height: Int, densityDpi: Int) {
         try {
             virtualDisplay?.resize(width, height, densityDpi)
+            forceLandscapeOnDisplay(displayId)
         } catch (t: Throwable) {
             lastErr = "resize: ${t.message}"
         }
@@ -142,6 +164,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
             lastErr = "Sanal ekran hazir degil"
             return
         }
+        forceLandscapeOnDisplay(targetId)
         try {
             val intent = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
