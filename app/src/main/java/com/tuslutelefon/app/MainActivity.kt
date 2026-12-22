@@ -19,7 +19,6 @@ import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -53,7 +52,6 @@ import android.widget.TextView
 import rikka.shizuku.Shizuku
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 import java.util.Random
 import java.util.concurrent.Executors
@@ -62,7 +60,6 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 
 class MainActivity : Activity(), TextureView.SurfaceTextureListener {
@@ -405,10 +402,13 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             )
         }
 
-        // --- EN TEPE: DUZ SIYAH KAMERA/CENTIK + SOL UST ALTIN "eff.perfect" ---
+        // --- EN TEPE: SABIT YUKSEKLIKLI DUZ SIYAH KAMERA/CENTIK + SOL UST ALTIN "eff.perfect" ---
         topBezel = RelativeLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             setPadding(dpInt(14), dpInt(34), dpInt(10), dpInt(6))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dpInt(74)
+            )
         }
         topBezel.addView(
             GoldBrandTextView(this, "eff.perfect"),
@@ -471,7 +471,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 insets.systemWindowInsetTop
             }
             val safeTop = max(max(cutoutTop, statusTop), dpInt(32))
-            topBezel.setPadding(dpInt(14), safeTop + dpInt(4), dpInt(10), dpInt(6))
+            val lp = topBezel.layoutParams
+            lp.height = safeTop + dpInt(40)
+            topBezel.layoutParams = lp
+            topBezel.setPadding(dpInt(14), safeTop + dpInt(2), dpInt(10), dpInt(6))
             insets
         }
 
@@ -555,7 +558,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             ).apply { addRule(RelativeLayout.ALIGN_PARENT_TOP) }
         )
 
-        // Sagda buyuk sade alfabetik harf gostergesi (A, B, C...)
         val indexRail = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -599,7 +601,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         )
         screenInner.addView(menuOverlay)
 
-        // Dokunma kilidi katmani
         touchBlockerView = View(this).apply {
             visibility = View.GONE
             isClickable = true
@@ -612,7 +613,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         screenInner.addView(touchBlockerView)
 
-        // Mouse imleci katmani
         cursorOverlay = CursorOverlayView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -724,26 +724,24 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         setScreenState(ScreenState.HOME)
     }
 
-    // --- 3 WIDGET'LI VINTAGE FM RADYO ANA EKRANI ---
     private inner class VintageRadioHomeView(context: Context) : View(context) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val rect = RectF()
         private val monthNames = arrayOf(
             "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
             "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"
         )
         private val hourColors = intArrayOf(
-            Color.parseColor("#8A7729"), // 00:00 bok sarisi
-            Color.parseColor("#0A0A0C"), // 01:00 siyah
-            Color.parseColor("#A37AC4"), // 05:30 sabah gunes eflatun
-            Color.parseColor("#6CC4EA"), // 10:00 acik mavi
-            Color.parseColor("#F5DB49"), // 12:00 sari
-            Color.parseColor("#D4A024"), // 15:00 altin sarisi
-            Color.parseColor("#3E5875"), // 18:00 koyu soluk mavi
-            Color.parseColor("#7D3A46"), // 21:00 soluk bordo
-            Color.parseColor("#946636"), // 23:00 bordonun sari katilmis hali
-            Color.parseColor("#8A7729"), // 24:00 bok sarisi
-            Color.parseColor("#0A0A0C")  // 01:00 dongu siyah
+            Color.parseColor("#8A7729"),
+            Color.parseColor("#0A0A0C"),
+            Color.parseColor("#A37AC4"),
+            Color.parseColor("#6CC4EA"),
+            Color.parseColor("#F5DB49"),
+            Color.parseColor("#D4A024"),
+            Color.parseColor("#3E5875"),
+            Color.parseColor("#7D3A46"),
+            Color.parseColor("#946636"),
+            Color.parseColor("#8A7729"),
+            Color.parseColor("#0A0A0C")
         )
         private val hourStops = floatArrayOf(
             0.0f / 24f,
@@ -762,12 +760,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
             val cal = Calendar.getInstance()
             val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH)
             val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
             val daysLeft = (daysInMonth - dayOfMonth).coerceAtLeast(0)
             val monthIndex = cal.get(Calendar.MONTH)
-            val year = cal.get(Calendar.YEAR)
             val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
             val daysInYear = cal.getActualMaximum(Calendar.DAY_OF_YEAR)
 
@@ -777,7 +775,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             val hourFloat = hour + minute / 60f + second / 3600f
             val hoursLeft = (24f - hourFloat).toInt().coerceIn(0, 24)
 
-            // Retro Braun/Grundig koyu ceviz-komur radyo govdesi
             p.shader = LinearGradient(
                 0f, 0f, 0f, h,
                 Color.parseColor("#1D1915"),
@@ -787,7 +784,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             canvas.drawRect(0f, 0f, w, h, p)
             p.shader = null
 
-            // Ince dis pirinc cerceve cizgisi
             p.style = Paint.Style.STROKE
             p.strokeWidth = dp(1f)
             p.color = Color.parseColor("#4D4230")
@@ -797,9 +793,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             val padX = dp(12f)
             val innerW = w - padX * 2f
 
-            // =================================================================
             // 1) UST WIDGET: YESIL AYLIK SERIT + EL YAZISI AY + KIRMIZI CEMBER
-            // =================================================================
             val topBand = RectF(padX, dp(12f), w - padX, h * 0.285f)
             p.shader = LinearGradient(
                 0f, topBand.top, 0f, topBand.bottom,
@@ -820,7 +814,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             canvas.drawRoundRect(topBand, dp(6f), dp(6f), p)
             p.style = Paint.Style.FILL
 
-            // Sol basta el yazisi zarif ay adi
             val monthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#F5ECD8")
                 textSize = dp(20f)
@@ -835,7 +828,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 monthPaint
             )
 
-            // Ayin gun cizgileri (ay adinin saginda)
             val tickStartX = topBand.left + max(monthPaint.measureText(mName) + dp(20f), dp(78f))
             val tickEndX = topBand.right - dp(12f)
             val tickSpan = (tickEndX - tickStartX).coerceAtLeast(10f)
@@ -848,23 +840,20 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 val influence = exp(-(dist * dist) / 2.6f).toFloat()
                 val tickH = dp(8f) + dp(15f) * influence
                 val tickW = dp(0.9f) + dp(2.0f) * influence
-                p.color = if (d == dayOfMonth) Color.WHITE else Color.parseColor("#C8E8D8EE")
+                p.color = if (d == dayOfMonth) Color.WHITE else Color.parseColor("#C8F0E8D8")
                 p.strokeWidth = tickW
                 canvas.drawLine(tx, baseLineY - tickH, tx, baseLineY, p)
             }
 
-            // Anlik gun pozisyonu + kirmizi yuvarlak cember (ayin bitmesine kalan gun!)
             val activeDayFrac = if (daysInMonth > 1) (dayOfMonth - 1).toFloat() / (daysInMonth - 1) else 0f
             val activeDayX = tickStartX + activeDayFrac * tickSpan
 
-            // Kucuk anlik gun numarasi ("22" gibi)
             p.color = Color.parseColor("#FFF4DC")
             p.textSize = dp(9.5f)
             p.typeface = Typeface.create("serif", Typeface.BOLD)
             p.textAlign = Paint.Align.CENTER
             canvas.drawText(dayOfMonth.toString(), activeDayX, topBand.bottom - dp(3.5f), p)
 
-            // Kirmizi cember (kalan gun icinde!)
             val circleR = dp(11.5f)
             val circleY = topBand.top + dp(17f)
             val clampedCX = activeDayX.coerceIn(tickStartX + circleR, tickEndX - circleR)
@@ -880,14 +869,11 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             p.typeface = Typeface.create("serif", Typeface.BOLD)
             canvas.drawText(daysLeft.toString(), clampedCX, circleY - (p.descent() + p.ascent()) / 2f, p)
 
-            // =================================================================
             // 2) ORTA WIDGET: 24 SAATLIK FM RADYO CUBUGU + DEGRADE + CIZGILER
-            // =================================================================
             val midTop = topBand.bottom + dp(13f)
             val barH = dp(13f)
             val barRect = RectF(padX, midTop + dp(16f), w - padX, midTop + dp(16f) + barH)
 
-            // Eski loading cubugu gibi oyuklu FM kanali
             p.color = Color.parseColor("#0D0B09")
             canvas.drawRoundRect(barRect, dp(2f), dp(2f), p)
             p.style = Paint.Style.STROKE
@@ -896,7 +882,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             canvas.drawRoundRect(barRect, dp(2f), dp(2f), p)
             p.style = Paint.Style.FILL
 
-            // Gecen kisim: hafif vintage amber dolgu (eski loading cubugu bolmeli)
             val hourFrac = (hourFloat / 24f).coerceIn(0f, 1f)
             val fillRight = barRect.left + innerW * hourFrac
             val segW = dp(5f)
@@ -907,7 +892,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 sx += segW
             }
 
-            // Hemen altinda cok ince 24 saat renk degradesi
             val gradTop = barRect.bottom + dp(4.5f)
             val gradH = dp(5.5f)
             val gradRect = RectF(padX, gradTop, w - padX, gradTop + gradH)
@@ -918,7 +902,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             canvas.drawRoundRect(gradRect, dp(2f), dp(2f), p)
             p.shader = null
 
-            // Renk degradesinin altinda 24 saat ince beyaz cizgiler (yumusak dalga buyume!)
             val hTicksBaseY = gradRect.bottom + dp(24f)
             for (hr in 0..24) {
                 val tx = padX + (hr / 24f) * innerW
@@ -943,7 +926,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 }
             }
 
-            // KIRMIZI DIK DIKDORTGEN (ici delik — hem cubugu hem renk degradesini keser!)
             val curX = padX + hourFrac * innerW
             val markerW = dp(16f)
             val mHalf = markerW / 2f
@@ -954,14 +936,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 clampedMX + mHalf,
                 hTicksBaseY - dp(1f)
             )
-            // Ici bos kalin kirmizi pencere
             p.style = Paint.Style.STROKE
             p.strokeWidth = dp(2.2f)
             p.color = Color.parseColor("#E03A2E")
             canvas.drawRect(markerRect, p)
             p.style = Paint.Style.FILL
 
-            // Ustunde gece 00:00'a kalan saat sayisi ("7" gibi)
             val tagRect = RectF(clampedMX - dp(12f), markerRect.top - dp(15f), clampedMX + dp(12f), markerRect.top)
             p.color = Color.parseColor("#E03A2E")
             canvas.drawRoundRect(tagRect, dp(2.5f), dp(2.5f), p)
@@ -971,13 +951,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             p.textAlign = Paint.Align.CENTER
             canvas.drawText(hoursLeft.toString(), clampedMX, tagRect.centerY() - (p.descent() + p.ascent()) / 2f, p)
 
-            // =================================================================
             // 3) ALT WIDGET: AYRI CAMEKAN RADYO SAAT & TARIH PENCERESI
-            // =================================================================
             val panelTop = hTicksBaseY + dp(17f)
             val panelRect = RectF(padX, panelTop, w - padX, h - dp(12f))
 
-            // Ic radyo camekan arka isigi (sicak vintage zumrut-amber)
             p.shader = LinearGradient(
                 0f, panelRect.top, 0f, panelRect.bottom,
                 intArrayOf(
@@ -991,7 +968,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             canvas.drawRoundRect(panelRect, dp(8f), dp(8f), p)
             p.shader = null
 
-            // Ust cam yansimasi
             p.shader = LinearGradient(
                 0f, panelRect.top, 0f, panelRect.top + panelRect.height() * 0.36f,
                 Color.parseColor("#24FFF6E0"), Color.TRANSPARENT, Shader.TileMode.CLAMP
@@ -1002,14 +978,12 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             )
             p.shader = null
 
-            // Pirinc camekan cerceve
             p.style = Paint.Style.STROKE
             p.strokeWidth = dp(1.3f)
             p.color = Color.parseColor("#9C8A62")
             canvas.drawRoundRect(panelRect, dp(8f), dp(8f), p)
             p.style = Paint.Style.FILL
 
-            // Detayli saat (HH:mm) + kucuk saniye (:ss)
             val timeStr = String.format(Locale.US, "%02d:%02d", hour, minute)
             val secStr = String.format(Locale.US, ":%02d", second)
             val dateStr = SimpleDateFormat("d MMMM yyyy • EEEE", trLocale).format(cal.time)
@@ -1017,7 +991,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             val pct = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
             val batStr = if (pct in 0..100) "$pct%" else "--%"
 
-            // Sol ust & sag ust kucuk enstruman etiketleri
             p.color = Color.parseColor("#8FA092")
             p.textSize = dp(9f)
             p.typeface = Typeface.MONOSPACE
@@ -1026,7 +999,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             p.textAlign = Paint.Align.RIGHT
             canvas.drawText("PİL $batStr", panelRect.right - dp(10f), panelRect.top + dp(14f), p)
 
-            // Buyuk sicak fildisi saat
             val tPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#F5ECD8")
                 textSize = dp(42f)
@@ -1044,7 +1016,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
             canvas.drawText(timeStr, clockStartX, clockY, tPaint)
             canvas.drawText(secStr, clockStartX + tw + dp(2f), clockY, sPaint)
 
-            // Altinda detayli Turkce tarih
             p.color = Color.parseColor("#D8C9A6")
             p.textSize = dp(13.5f)
             p.typeface = Typeface.create("serif", Typeface.ITALIC)
@@ -1053,7 +1024,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         }
     }
 
-    // --- KROM YATAY FRET SERIDI ---
     private fun makeChromeFret(): View = object : View(this) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(canvas: Canvas) {
@@ -1377,7 +1347,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         menuListView.setSelectionFromTop(selectedMenuIdx, menuListView.height / 3)
     }
 
-    // --- ALTIN MARKA ("eff.perfect") ---
     private inner class GoldBrandTextView(context: Context, private val label: String) : View(context) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = dp(18.5f)
@@ -1482,7 +1451,6 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         }
     }
 
-    // --- SESSIZ OPTIK TOUCHPAD ---
     private inner class OpticalTouchpadView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
@@ -2131,9 +2099,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun setStatus(msg: String) {
         runOnUiThread {
             statusPill.text = msg
-            statusPill.visibility = if (msg == "Hazır" && screenState != ScreenState.MENU) {
-                if (screenState == ScreenState.APP) View.GONE else View.GONE
-            } else View.VISIBLE
+            statusPill.visibility = if (msg == "Hazır") View.GONE else View.VISIBLE
             if (msg == "Dokunma Kilitli" || msg == "Dokunma Açık") {
                 mainHandler.postDelayed({
                     if (shellService != null) statusPill.visibility = View.GONE
@@ -2146,9 +2112,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         screenState = state
         radioHomeView.visibility = if (state == ScreenState.HOME) View.VISIBLE else View.GONE
         menuOverlay.visibility = if (state == ScreenState.MENU) View.VISIBLE else View.GONE
-        statusPill.visibility = if (virtualDisplayId > 0 && state != ScreenState.APP) View.GONE
-        else if (state == ScreenState.APP && virtualDisplayId > 0) View.GONE
-        else View.VISIBLE
+        statusPill.visibility = if (virtualDisplayId > 0) View.GONE else View.VISIBLE
         if (state == ScreenState.HOME) radioHomeView.invalidate()
     }
 
