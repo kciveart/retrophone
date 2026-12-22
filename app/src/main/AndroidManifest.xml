@@ -12,7 +12,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Fuckerberg"
+        android:label="eff.perfect"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
 
         <activity
@@ -32,7 +32,7 @@
         <service
             android:name=".RetroImeService"
             android:exported="true"
-            android:label="Fuckerberg Klavye"
+            android:label="eff.perfect Klavye"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />
