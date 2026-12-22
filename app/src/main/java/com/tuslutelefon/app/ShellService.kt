@@ -3,9 +3,11 @@ package com.tuslutelefon.app
 import android.app.ActivityOptions
 import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.Process
 import android.os.SystemClock
 import android.view.InputEvent
 import android.view.KeyEvent
@@ -23,7 +25,15 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
     private var lastErr: String = ""
 
     private val ctx: Context by lazy {
-        passedContext ?: obtainSystemContext()
+        obtainSystemContext()
+    }
+
+    private val shellCtx: Context by lazy {
+        val ownerPkg = if (Process.myUid() == 0) "android" else "com.android.shell"
+        object : ContextWrapper(ctx) {
+            override fun getPackageName(): String = ownerPkg
+            override fun getOpPackageName(): String = ownerPkg
+        }
     }
 
     init {
@@ -39,8 +49,29 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
             atClass.getMethod("currentActivityThread").invoke(null)
         } catch (_: Throwable) {
             null
-        } ?: atClass.getMethod("systemMain").invoke(null)
-        return atClass.getMethod("getSystemContext").invoke(current) as Context
+        } ?: try {
+            atClass.getMethod("systemMain").invoke(null)
+        } catch (_: Throwable) {
+            null
+        }
+        val sys = current?.let {
+            try {
+                atClass.getMethod("getSystemContext").invoke(it) as? Context
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        return sys ?: passedContext ?: throw IllegalStateException("Context yok")
+    }
+
+    private fun obtainShellDisplayManager(): DisplayManager {
+        return try {
+            val ctor = DisplayManager::class.java.getDeclaredConstructor(Context::class.java)
+            ctor.isAccessible = true
+            ctor.newInstance(shellCtx)
+        } catch (_: Throwable) {
+            shellCtx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        }
     }
 
     override fun createDisplay(surface: Surface?, width: Int, height: Int, densityDpi: Int): Int {
@@ -49,7 +80,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
             lastErr = "Surface null"
             return -1
         }
-        val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val dm = obtainShellDisplayManager()
         val base = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
             DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
             DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
@@ -119,7 +150,7 @@ class ShellService(private val passedContext: Context?) : IShellService.Stub() {
             }
             val opts = ActivityOptions.makeBasic()
             opts.launchDisplayId = targetId
-            ctx.startActivity(intent, opts.toBundle())
+            shellCtx.startActivity(intent, opts.toBundle())
             lastErr = ""
         } catch (t: Throwable) {
             try {
